@@ -3,7 +3,7 @@ name: pr-create
 description: 新規ブランチ作成からPR作成までを一連で実行する
 when_to_use: PR・プルリクエストの作成を依頼されたとき、変更をPRにまとめるとき、`gh pr create`を実行しようとしたときに使用
 argument-hint: [--from-main]
-allowed-tools: Skill, Read, Write, Bash(git add *), Bash(git commit *), Bash(git push *), Bash(git status *), Bash(git diff *), Bash(git log *), Bash(git branch *), Bash(git stash *), Bash(git checkout *), Bash(git rev-parse *), Bash(gh pr create *), Bash(gh pr edit *), Bash(gh pr view *), Bash(gh repo view *), Bash(gh pr comment *), Bash(gh auth refresh *), Bash(gh --version*), Bash(cat *), Bash(ls *), Bash(find *), Bash(mkdir *), Bash(echo *), Bash(printf *), Bash(basename *), Bash(tr *), Bash(test *), Bash(curl -s -o /dev/null *), Bash(playwright-cli *)
+allowed-tools: Skill, Read, Write, Edit, Bash(git add *), Bash(git commit *), Bash(git push *), Bash(git status *), Bash(git diff *), Bash(git log *), Bash(git branch *), Bash(git stash *), Bash(git checkout *), Bash(git rev-parse *), Bash(git ls-files *), Bash(git hash-object *), Bash(gh pr create *), Bash(gh pr edit *), Bash(gh pr view *), Bash(gh repo view *), Bash(gh pr comment *), Bash(gh auth refresh *), Bash(gh --version*), Bash(cat *), Bash(ls *), Bash(find *), Bash(mkdir *), Bash(echo *), Bash(printf *), Bash(basename *), Bash(tr *), Bash(test *), Bash(curl -s -o /dev/null *), Bash(playwright-cli *)
 ---
 
 # PR作成ワークフロー
@@ -32,9 +32,33 @@ allowed-tools: Skill, Read, Write, Bash(git add *), Bash(git commit *), Bash(git
 1. 新規ブランチ作成（Conventional Branch形式）
    - 例: `feature/admin-user-role-edit-invite-form`
 2. 上記の自動取得データを元に変更確認
-3. コミット分割・作成（Conventional Commits形式）
-4. `git push -u origin <branch>` でプッシュ
-5. 画面に出る変更を含むなら動作確認の様子を撮る
+3. コミットする前に、組み込みの`simplify`スキルで変更を整理する
+   - 再利用・簡潔化・効率・抽象度を見て修正まで適用する組み込みのスキル。バグは見ない（https://code.claude.com/docs/en/commands.md ）。v2.1.328で`/code-review`がバグと規約違反だけを報告するようになり、整理はこちらへ分かれた（https://code.claude.com/docs/en/changelog ）
+   - 公式のコミット前の案内が`simplify`の実行を促すのは、enterprise・personal・projectなどに置いた同名のスキルだけで、組み込みの`simplify`は対象外（https://code.claude.com/docs/en/skills.md の「Run your checks before each commit」）。何もしなければ組み込みの`simplify`はコミット前に走らないため、手順として明示的に呼ぶ
+   - 次のどれかに当たれば飛ばし、飛ばした理由を報告する
+     - 未コミットの変更が無い（コミット済みの分は対象にしない）
+     - 変更がドキュメントとテストだけ。公式が同名のスキル向けに設けている除外に合わせる（同じ節）。スキル・エージェントの定義のようにClaude Codeが実行するMarkdownはコードとして扱う
+   - 呼ぶ前に、変更ファイルの一覧とそれぞれの内容のハッシュを控える
+     - 一覧: `git diff HEAD --name-only`と`git ls-files --others --exclude-standard --full-name -- :/`。最初のコミットが無いリポジトリでは`git diff --cached --name-only`と`git diff --name-only`を両方取る
+       - どれもリポジトリのルート基準のパスで揃える。`git ls-files`は`--full-name`が無いと現在地基準で出し、`-- :/`が無いと現在地より下しか出さないため、サブディレクトリで起動したセッションでは基準が混ざり、外側の未追跡ファイルが抜ける（https://git-scm.com/docs/git-ls-files#Documentation/git-ls-files.txt---full-name ）
+       - gitは日本語などを含むパスを`"`で囲んだ8進表記で出す（`core.quotePath`の既定。https://git-scm.com/docs/git-config#Documentation/git-config.txt-corequotePath ）。呼ぶ前の控えと呼んだ後の取り直しのどちらかに`"`で始まるパスが1つでもあれば、範囲の特定をやめて未コミットの変更すべてを範囲にする。そのまま渡すとファイルが無いと判定され、書き換えが範囲から落ちる
+     - ハッシュ: `git rev-parse --show-toplevel`の結果へルート基準のパスを繋いだ絶対パスで`git hash-object -- <絶対パス>`を取る。「削除」と控えてよいのは、`test -e <絶対パス>`でファイルが無いと確かめたときだけ
+       - ファイルが無い以外の理由で失敗したら、控えが取れなかったものとして扱う
+   - Skillツールで`simplify`を呼ぶ。途中でユーザーに確認を求めて止まらない
+     - 呼べなかった場合は、その旨を報告して手順4へ進む。整理できないことでPR作成を止めない
+     - 呼んだ後に失敗した場合は、途中まで書き換えている恐れがあるので、下の取り直しとレビューをそのまま行う
+   - 呼んだ後に同じ一覧とハッシュを取り直し、前後で中身が変わったファイル・増えたファイル・消えたファイルを`simplify`が書き換えた範囲とする
+     - 範囲が空なら手順4へ進む
+     - 控えが取れていない、または比較できなかった場合は、未コミットの変更すべてを範囲にする。黙って範囲を落とすと、その書き換えはレビューされないままコミットされる
+   - 範囲を`doarakko-config:code-reviewer`（観点: all、範囲: 上の範囲）でレビューする
+     - この後すぐコミットするため、Stop hookのレビューは`simplify`の書き換えに届かない。ここで見ないと誰も見ない
+     - Critical・Highの指摘はコミット前に直す。Medium・Lowは直さずに報告へ回す
+     - 直したら、直したファイルに絞ってもう一度`doarakko-config:code-reviewer`にかける。直した変更も同じくコミットされてStop hookに届かないため
+     - 再レビューは2回までにする。2回目でもCritical・Highが残ったら、残った指摘を報告に書いて手順4へ進む
+     - レビューが失敗した場合は、`simplify`の書き換えをレビューできなかった旨を報告して進む
+4. コミット分割・作成（Conventional Commits形式）
+5. `git push -u origin <branch>` でプッシュ
+6. 画面に出る変更を含むなら動作確認の様子を撮る
    - `git diff --name-only <メインブランチ>...HEAD` で変更ファイルを一覧する
    - 次のいずれかに当たるファイルがあれば画面に出る変更とみなす
      - 画面を描画する拡張子: `.tsx` `.jsx` `.vue` `.svelte` `.astro` `.html` `.erb` `.blade.php` `.templ` `.hbs` `.ejs`
@@ -53,9 +77,9 @@ allowed-tools: Skill, Read, Write, Bash(git add *), Bash(git commit *), Bash(git
      ```
      一度も撮っていなければディレクトリが無い。それは失敗ではないので終了コードも潰す
      gitが答えられないときは削除しない。パスが潰れると別のブランチの成果物まで消える
-6. PRテンプレート確認（`.github/PULL_REQUEST_TEMPLATE.md`等）
+7. PRテンプレート確認（`.github/PULL_REQUEST_TEMPLATE.md`等）
    - テンプレートがあればその構成をベースに本文を書く。無ければ変更内容が分かる見出しで書く
-   - どちらの場合も、手順7の「レビューの深さの目安」節を「概要」見出しの直後（次の見出しの前）に置く。レビュアーが本文を開いてすぐ、どこまで見るかを判断できるようにするため
+   - どちらの場合も、手順8の「レビューの深さの目安」節を「概要」見出しの直後（次の見出しの前）に置く。レビュアーが本文を開いてすぐ、どこまで見るかを判断できるようにするため
      - 「概要」見出しは、テンプレートで変更のあらましを書く見出しを指す（「概要」「変更の概要」「Summary」など）
      - テンプレートに当たる見出しが無い場合と、テンプレートが無い場合は、本文の先頭（帰属表示やAI表記など、手順の外で先頭に置くと決められた行の直後）に置く
      - テンプレートに同じ見出しが既にあれば新しく足さず、その節に記入したうえでこの位置へ移す
@@ -63,7 +87,7 @@ allowed-tools: Skill, Read, Write, Bash(git add *), Bash(git commit *), Bash(git
      - 畳む対象: 変更の概要・変更内容・背景・補足・テスト方法など、AIが書き起こした説明文のすべて。テンプレートの見出しに沿って書いた説明も、見出しごと `<details>` の中へ入れる
      - 根拠にした資料のURLは必ず書く。公式ドキュメント・仕様書・Issue・議論・参考にした実装など、変更の理由や判断の根拠にしたものはすべて「AIの下書き」内の「参考資料」見出しにURLで並べる。本文中で根拠に触れる箇所にもリンクを張る
        - 根拠にした資料が無い場合は、見出しを省かず「なし」と書く。黙って省くと、書き忘れと区別できない
-     - 畳まない対象: 「レビューの深さの目安」節（固定の文面とチェックだけで、AIの説明文ではない）、手順7の「動作確認」節（画像。こちらは手順7の規則で別に畳む）
+     - 畳まない対象: 「レビューの深さの目安」節（固定の文面とチェックだけで、AIの説明文ではない）、手順8の「動作確認」節（画像。こちらは手順8の規則で別に畳む）
      - テンプレートの見出しのうち説明文を書かなかったものは、空のまま畳まずに残す。人が後から書き足す場所になる
      - 「概要」見出しは、AIが書いた概要を「AIの下書き」へ畳んだ後も、空の見出しとして元の位置に残す。人が書き足す場所であり、「レビューの深さの目安」を置く目印になる
      - テンプレートのチェックリスト（「テストを追加した」など）は、AIがチェックを付けても畳まずに残す。人が付け直す場所になる
@@ -91,7 +115,7 @@ allowed-tools: Skill, Read, Write, Bash(git add *), Bash(git commit *), Bash(git
 
        </details>
        ```
-7. PR本文を `/tmp/claude/pr-body/<リポジトリ名>-<ブランチ名のスラッシュを - に置換>.md` に書き出す
+8. PR本文を `/tmp/claude/pr-body/<リポジトリ名>-<ブランチ名のスラッシュを - に置換>.md` に書き出す
    - 「レビューの深さの目安」節は `${CLAUDE_SKILL_DIR}/review-depth.md` をReadで読み、その文面をそのまま使う。選択肢のうち1つだけに `[x]` を付ける
      - 文面を変えたいときはこのファイルだけを編集する
      - 読めなかった場合は節を足さずにPR作成へ進み、足せなかった旨を報告する
@@ -127,7 +151,7 @@ allowed-tools: Skill, Read, Write, Bash(git add *), Bash(git commit *), Bash(git
 
    - `gh` の置換は本文へのテキスト置換なので、`<details>` の中に書いた参照もそのまま書き換わる
    - 前後比較は2列のテーブルに入れて横に並べる。縦の長さが半分になる
-8. `gh repo view --json isInOrganization --jq .isInOrganization` でオーナー種別を確認してからドラフトPRを作成する
+9. `gh repo view --json isInOrganization --jq .isInOrganization` でオーナー種別を確認してからドラフトPRを作成する
    - `true`（Organization所有）: `gh pr create --draft --reviewer @copilot --title <タイトル> --body-file <本文ファイル>`
    - `false`（個人アカウント所有）または取得に失敗: `--reviewer @copilot` を外して作成し、Copilotへは依頼していない旨を報告する
    - Copilotレビューの消費は依頼したユーザーのシートに紐づく。会社のCopilot Business/Enterpriseのシートを持っている場合、個人リポジトリでの依頼が会社のAIクレジットを使い、会社の利用明細にリポジトリ名とユーザー名が残る。判定できないときも依頼しない側へ倒す
@@ -143,7 +167,7 @@ allowed-tools: Skill, Read, Write, Bash(git add *), Bash(git commit *), Bash(git
      - 作成済みならPRはそのままにして、依頼や添付だけが失敗した旨を報告する（重複してPRを作らない）
    - どちらの場合もCopilotへのレビュー依頼や添付が失敗したことを必ず報告する
    - レビューのeffort levelはコマンドから指定できない。Balancedにするにはリポジトリの Settings > Copilot > Code review での設定が必要
-9. 撮影した場合は、作成したPRの本文で画像の表示幅を指定する
+10. 撮影した場合は、作成したPRの本文で画像の表示幅を指定する
    - `--attach` が置換するのは markdown 参照 `![alt](path)` だけで、`<img>` は見ない。
      markdown には幅を指定する構文が無いため、**幅を効かせるにはPRを作ったあとに書き換えるしかない**
    - 手順:
@@ -154,7 +178,7 @@ allowed-tools: Skill, Read, Write, Bash(git add *), Bash(git commit *), Bash(git
         - デスクトップ幅の撮影は `width="600"` が目安
      3. `gh pr edit <PR番号> --body-file <本文ファイル>` で反映する
    - 動画はプレイヤーとして表示されるので、この書き換えの対象外
-10. `gh pr comment <PR番号> --body "@codex review"` でCodexのレビューを起動
+11. `gh pr comment <PR番号> --body "@codex review"` でCodexのレビューを起動
    - リポジトリでCodexのGitHub連携が有効でない場合は無反応になる。その場合は連携が未設定である旨を報告する
    - CodexとCopilotから返ってきたレビューは `/pr-fix` で取得・修正する
 

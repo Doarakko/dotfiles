@@ -1,7 +1,5 @@
 export PS1="[%n] %~ $"
 
-alias code="code-insiders"
-
 # ~/src配下へ移動する。引数を渡すとその配下のディレクトリへ直接移動する
 cds() {
   cd "$HOME/src/${1:-}"
@@ -161,7 +159,7 @@ gco() {
 }
 
 # Claude Code
-export EDITOR="code-insiders"
+export EDITOR="code --wait"
 
 # 命名: 直接叩く操作のうち、ccで始まるものはClaude Codeだけを対象にし、
 # aiで始まるものはAI開発ツールチェーン全体を対象にする。補助関数はこの区別の外

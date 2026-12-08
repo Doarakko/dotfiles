@@ -283,6 +283,17 @@ if [[ "$ATTACH_SUPPORTED" -eq 1 ]]; then
   expect_here deny 'gh pr create --draft && echo --attach 10-invite-flow.webm'
 fi
 
+rm -f "$MEDIA_DIR/10-invite-flow.webm"
+
+# 録画から変換したGIFも成果物として数える
+: > "$MEDIA_DIR/10-invite-flow.gif"
+if [[ "$ATTACH_SUPPORTED" -eq 1 ]]; then
+  expect_here deny 'gh pr create --draft'
+  expect_here context 'gh pr create --draft --attach 10-invite-flow.gif'
+fi
+rm -f "$MEDIA_DIR/10-invite-flow.gif"
+: > "$MEDIA_DIR/10-invite-flow.webm"
+
 # ドラフトでない指定は成果物の有無によらず、ドラフトを求める文面で差し戻す
 expect_here deny 'gh pr create --attach 10-invite-flow.webm'
 

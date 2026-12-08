@@ -1,14 +1,14 @@
 ---
 name: e2e-check
 description: Playwright CLIを使ってE2Eで動作確認を行うときに使用
-allowed-tools: Read, Grep, Glob, Bash(which *), Bash(playwright-cli *), Bash(curl -s -o /dev/null *), Bash(mkdir *), Bash(cat *), Bash(ls *), Bash(find *), Bash(file *), Bash(echo *), Bash(printf *), Bash(basename *), Bash(tr *), Bash(test *), Bash(git branch *), Bash(git rev-parse *)
+allowed-tools: Read, Grep, Glob, Bash(which *), Bash(playwright-cli *), Bash(curl -s -o /dev/null *), Bash(mkdir *), Bash(cat *), Bash(ls *), Bash(find *), Bash(file *), Bash(ffmpeg *), Bash(echo *), Bash(printf *), Bash(basename *), Bash(tr *), Bash(test *), Bash(git branch *), Bash(git rev-parse *)
 ---
 
 # E2E動作確認（Playwright CLI）
 
 `playwright-cli` を使ってブラウザを操作し、アプリケーションの動作確認をE2Eで行う。
 
-確認の記録としてスクリーンショットと動画を残す。PR作成時にそのままPR本文へ添付されるため、保存先と命名は必ずこの手順どおりにする。
+確認の記録としてスクリーンショットとGIF（録画から変換する）を残す。PR作成時にそのままPR本文へ添付されるため、保存先と命名は必ずこの手順どおりにする。
 
 ## 初期チェック
 
@@ -47,14 +47,17 @@ gitが答えられない場所では中断する。パスが潰れると、別�
 
 ```
 <成果物ディレクトリ>/NN-<英小文字とハイフンの説明>.png
+<成果物ディレクトリ>/NN-<英小文字とハイフンの説明>.gif
 <成果物ディレクトリ>/NN-<英小文字とハイフンの説明>.webm
 ```
 
 - 先頭2桁はPR本文に並べる順序。`01` から振る
-- `NN-` と拡張子を除いてハイフンを空白に直したものが、そのままPR本文の代替テキストになる。動画はプレイヤーとして表示され代替テキストを持たない
+- `NN-` と拡張子を除いてハイフンを空白に直したものが、そのままPR本文の代替テキストになる。GIFは画像として扱われるので代替テキストを持つ。動画はプレイヤーとして表示され代替テキストを持たない（`gh`は動画への代替テキストの指定を拒否する。https://github.com/cli/cli/pull/14181 ）
 - 代替テキストの区切りに使われるため、ファイル名に `#` を含めない
 
-例: `01-login-form-empty.png` / `02-login-error-state.png` / `10-invite-flow.webm`
+例: `01-login-form-empty.png` / `02-login-error-state.png` / `10-invite-flow.gif`
+
+同じ導線のGIFと動画を両方残さない。両方あると同じ操作がPR本文に2回並ぶ
 
 ## 動作確認の流れ
 
@@ -133,19 +136,32 @@ playwright-cli video-stop --filename "<成果物ディレクトリ>/10-invite-fl
 - 撮影サイズは録画開始時のビューポートで決まる。CLIから指定する手段が無いため、容量を落としたいときは `video-start` の前に `resize` する
 - `video-start` は開いているブラウザにそのまま効く。開き直す必要はない
 
+録画はGIFに変換してPR本文へ貼る。GIFは画像として本文に埋め込まれ、開いた時点で再生される。webmはプレイヤーの再生ボタンを押すまで中身が見えない。
+
+```bash
+which ffmpeg
+ffmpeg -loglevel error -y -i "<成果物ディレクトリ>/10-invite-flow.webm" \
+  -vf "fps=10,scale='min(800,iw)':-2:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse" \
+  -loop 0 "<成果物ディレクトリ>/10-invite-flow.gif"
+```
+- 幅はPR本文のカラム幅（約830px）に収まる800pxを上限にする。色数が256に限られるため、`palettegen`と`paletteuse`で録画から作った色表を使う（https://ffmpeg.org/ffmpeg-filters.html#palettegen ）
+- GIFは画像なので上限は10MB（`gh`の検査が画像を10MBで切る。https://raw.githubusercontent.com/cli/cli/trunk/internal/attachments/userasset.go ）。超えたら `fps=6`、幅 `640` の順に落として変換し直す
+- 10MBに収まったら、元のwebmを `find "<成果物ディレクトリ>" -maxdepth 1 -name '10-invite-flow.webm' -delete` で消す。同じ導線を2回添付しない
+- `ffmpeg` が無い、変換に失敗した、落としても10MBに収まらない、のいずれかならGIFを消してwebmのまま残し、GIFにできなかった理由をサマリーに書く
+
 撮り終えたら容量と寸法の両方を確認する。**容量だけ見ても足りない。** 縦に長い画像は数百KBで上限を素通りするが、PR本文では上限を超えたのと同じくらい読めなくなる。
 
 容量:
 ```bash
 find "<成果物ディレクトリ>" -maxdepth 1 -type f ! -size -10000k
 ```
-GitHubの添付上限は画像10MB、動画は無料プランで10MB。プランを判別する手段が無いため、常に10MBで判定する。超えたものは削除し、動画なら導線を分割して撮り直すか、同じ導線の節目のスクリーンショットで代替する。
+GitHubの添付上限は画像（GIFを含む）10MB、動画は無料プランで10MB。プランを判別する手段が無いため、常に10MBで判定する。超えたものは削除し、動画なら導線を分割して撮り直すか、同じ導線の節目のスクリーンショットで代替する。
 
 寸法:
 ```bash
-find "<成果物ディレクトリ>" -maxdepth 1 -name '*.png' -exec file {} \;
+find "<成果物ディレクトリ>" -maxdepth 1 \( -name '*.png' -o -name '*.gif' \) -exec file {} \;
 ```
-`file` は PNG に対して `PNG image data, 780 x 1688` の形で幅と高さを出す（`sips` と違い macOS 以外でも動く）。
+`file` は PNG に対して `PNG image data, 780 x 1688`、GIF に対して `GIF image data, version 89a, 800 x 500` の形で幅と高さを出す（`sips` と違い macOS 以外でも動く）。
 
 **縦が2000pxを超えていたら撮り直す。** ビューポート2枚ぶんが目安。`resize` で高さを決めて撮り直すか、節目を分けて枚数を減らす。撮り直さずに残すなら、なぜその高さが要るのかを確認結果のサマリーに書く。
 

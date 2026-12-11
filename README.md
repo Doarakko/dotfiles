@@ -59,7 +59,7 @@ Claude picks these up on its own when the task calls for them, and the workflows
 | `vulnerability-review` | Review code for vulnerabilities. Not named `security-review`, because that name resolves to Claude Code's built-in command when an agent preloads it. Reports only findings with a concrete attack path and lists the classes it deliberately leaves out (missing rate limiting, DoS, non-credential config values, and so on) |
 | `silent-failure-review` | Find failures that are swallowed without anyone noticing — empty catches, unexplained fallbacks, defaults that hide an error — while respecting a project's documented reasons to swallow |
 | `test-review` | Review test quality. Rates each missing or weak test 1–10 and reports 5 and above |
-| `comment-review` | Check that comments still match the code, explain why rather than restate what, and link the source URL of any external spec or document they rely on |
+| `comment-review` | Check that comments still match the code, explain why rather than restate what, link the source URL of any external spec or document they rely on, and flag comments to delete (default-value notes, status or work-log notes, test intent readable from names, internals in API docs) |
 | `coding-style-guide-review` | Check compliance with project conventions |
 | `pr-compliance-review` | Check an implementation against the PR description and linked issues |
 | `test-implementation` | Add tests in the same turn as the implementation |

@@ -31,8 +31,6 @@ Add or remove tools in these `.zshrc` arrays:
 
 Restart Claude Code after `aiu`. It replaces plugins and can replace the `claude-code` cask itself, and a running session keeps the binary it started with.
 
-npm packages land under the node version asdf selects, so re-run `aii` after switching node.
-
 ## Skills
 
 All of them live in `skills/<name>/SKILL.md`.

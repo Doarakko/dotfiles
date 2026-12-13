@@ -204,7 +204,6 @@ AI_BREW_FORMULAE=(
 )
 
 # npmから入れるAI開発ツール（導入と更新で共有）
-# asdfが管理するnode配下へ入るので、nodeを切り替えたら入れ直しが要る
 AI_NPM_PACKAGES=(
   @google/gemini-cli
   @playwright/cli
